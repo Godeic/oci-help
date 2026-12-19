@@ -11,6 +11,8 @@ import (
 
 	"gopkg.in/ini.v1"
 	_ "modernc.org/sqlite"
+
+	"oci-help/internal/config"
 )
 
 // DB 是进程级默认数据库实例，由程序入口打开后赋值。
@@ -76,8 +78,6 @@ type CreateTask struct {
 }
 
 const (
-	dbFileName = "./oci-help.db"
-
 	schemaSQL = `
 CREATE TABLE IF NOT EXISTS oci_user (
   id                 TEXT PRIMARY KEY,
@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS oci_kv (
 // OpenStore 打开（必要时创建）本地数据库。
 func OpenStore(path string) (*Store, error) {
 	if path == "" {
-		path = dbFileName
+		path = filepath.Join(config.DataDir(), config.DBFileName)
 	}
 	// 统一为斜杠形式，避免 Windows 绝对路径在 file: URI 中被误解析。
 	dsn := "file:" + filepath.ToSlash(path) + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
@@ -267,6 +267,14 @@ func (s *Store) UpsertTenant(t Tenant) (Tenant, error) {
 		return Tenant{}, err
 	}
 	return t, nil
+}
+
+// SetTenantKeyFile 只更新租户的私钥文件路径（旧路径失效、在其他位置找到私钥时回写）。
+func (s *Store) SetTenantKeyFile(id, keyFile string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`UPDATE oci_user SET key_file=? WHERE id=?`, keyFile, id)
+	return err
 }
 
 // SetTenantMeta 只更新租户的展示性元数据（名称、套餐、状态等），用于异步回填。

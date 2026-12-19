@@ -92,7 +92,7 @@ func showMainMenu() {
 		showMainMenu()
 		return
 	} else if strings.EqualFold(input, "ip") {
-		IPsFilePath := config.IPsFilePrefix + "-" + time.Now().Format("2006-01-02-150405.txt")
+		IPsFilePath := config.DataFilePath(config.IPsFilePrefix + "-" + time.Now().Format("2006-01-02-150405.txt"))
 		batchListInstancesIp(IPsFilePath, active)
 		showMainMenu()
 		return

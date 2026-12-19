@@ -29,17 +29,22 @@ func main() {
 		webAddr        string
 		noBrowser      bool
 	)
-	flag.StringVar(&configFilePath, "config", config.DefaultConfigFile, "配置文件路径")
-	flag.StringVar(&configFilePath, "c", config.DefaultConfigFile, "配置文件路径")
-	flag.StringVar(&dbFilePath, "db", "", "本地数据库路径 (默认与配置文件同目录的 oci-help.db)")
+	flag.StringVar(&configFilePath, "config", "", "配置文件路径 (默认 <程序目录>/data/oci-help.ini)")
+	flag.StringVar(&configFilePath, "c", "", "配置文件路径 (默认 <程序目录>/data/oci-help.ini)")
+	flag.StringVar(&dbFilePath, "db", "", "本地数据库路径 (默认 <程序目录>/data/oci-help.db)")
 	flag.BoolVar(&flagWeb, "web", false, "启动 Web 管理界面")
 	flag.BoolVar(&flagWeb, "w", false, "启动 Web 管理界面")
 	flag.StringVar(&webAddr, "addr", "", "Web 监听地址, 例如 :8080 (默认取配置文件或 127.0.0.1:8080)")
 	flag.BoolVar(&noBrowser, "no-browser", false, "启动 Web 界面时不自动打开浏览器")
 	flag.Parse()
 
-	// 未显式指定配置文件时，当前目录找不到就回退到可执行文件所在目录，
-	// 这样把 exe 与 oci-help.ini 放在一起双击运行也能正常启动。
+	// 程序产生的文件统一放在可执行文件同级目录的 data 文件夹下。
+	if _, err := config.EnsureDataDir(); err != nil {
+		applog.ErrExit("创建数据目录失败", err.Error())
+	}
+
+	// 未显式指定配置文件时使用 <程序目录>/data/oci-help.ini，
+	// 旧位置（程序同级/当前目录）的 oci-help.ini 会自动迁移/复制到 data 下。
 	configFilePath = config.ResolvePath(configFilePath)
 
 	cfg, err := config.Load(configFilePath)
@@ -49,8 +54,14 @@ func main() {
 	config.C = cfg
 
 	// 打开本地数据库（账号配置与抢机任务都持久化在此）。
+	// 默认放在 <程序目录>/data/oci-help.db；旧版放在配置文件同目录的数据库会自动迁移过来。
 	if dbFilePath == "" {
-		dbFilePath = filepath.Join(filepath.Dir(configFilePath), "oci-help.db")
+		dbFilePath = filepath.Join(config.DataDir(), config.DBFileName)
+		config.MigrateLegacyDB(dbFilePath, []string{
+			filepath.Dir(configFilePath),
+			config.ExeDir(),
+			".",
+		})
 	}
 	cfg.DBPath = dbFilePath
 	st, err := store.OpenStore(dbFilePath)

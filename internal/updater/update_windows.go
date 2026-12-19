@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
+
+	"oci-help/internal/config"
 )
 
 // installAndRestart 在 Windows 上无法覆盖正在运行的可执行文件，
@@ -17,11 +20,17 @@ func installAndRestart(newBin []byte) error {
 	if err != nil {
 		return err
 	}
-	newPath := exe + ".new"
+	// 更新产生的临时文件统一放在 <程序目录>/data 下
+	dir, err := config.EnsureDataDir()
+	if err != nil {
+		return err
+	}
+	base := filepath.Base(exe)
+	newPath := filepath.Join(dir, base+".new")
 	if err := os.WriteFile(newPath, newBin, 0o755); err != nil {
 		return err
 	}
-	batPath := exe + ".update.bat"
+	batPath := filepath.Join(dir, base+".update.bat")
 	script := "@echo off\r\n" +
 		"timeout /t 2 /nobreak >nul\r\n" +
 		fmt.Sprintf("move /y \"%s\" \"%s\" >nul\r\n", newPath, exe) +

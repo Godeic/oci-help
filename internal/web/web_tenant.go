@@ -109,9 +109,9 @@ func handleTenantDelete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "账号已删除"})
 }
 
-// writeKeyFile 把私钥内容写入 <db 目录>/keys/<name>.pem，返回写入路径。
+// writeKeyFile 把私钥内容写入 <程序目录>/data/keys/<name>.pem，返回写入路径。
 func writeKeyFile(name, content string) (string, error) {
-	dir := filepath.Join(filepath.Dir(config.C.DBPath), "keys")
+	dir := filepath.Join(config.DataDir(), "keys")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}

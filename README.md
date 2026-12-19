@@ -18,13 +18,14 @@
 - **抢机任务**：多租户批量抢机，**配置与任务持久化到本地数据库，服务重启自动续抢（断点续抢）**；任务日志按「抢机任务 / 操作类」分类查看，支持按分类 + 状态批量删除（运行中的任务始终保留）
 - **一键自动更新**：检查 GitHub Release 并替换当前二进制后重启
 
-> 账号配置与抢机任务保存在本地 SQLite 数据库（默认 `oci-help.db`，与配置文件同目录）。
-> 首次启动会自动把 `oci-help.ini` 中的账号导入数据库，之后以数据库为准，可在 Web 界面「租户」页维护。
+> 账号配置与抢机任务保存在本地 SQLite 数据库（默认 `data/oci-help.db`）。
+> 首次启动会自动把 `data/oci-help.ini`（或程序同级旧位置自动迁移过来的 `oci-help.ini`）中的账号导入数据库，之后以数据库为准，可在 Web 界面「租户」页维护。
 
 ## 获取程序
 - 如果需要在本地电脑运行该程序，根据自己电脑的CPU架构类型，打开下面的 `下载地址` 下载对应的文件即可。如果需要在服务器上运行该程序，那么根据服务器的CPU架构类型选择对应的文件下载到服务器即可。
 
 - 下载完成后解压压缩包，可以得到可执行程序 (Windows系统: `oci-help.exe` , 其他操作系统: `oci-help` ) 和 配置文件 `oci-help.ini` 。
+- 程序运行产生的文件统一保存在可执行程序同级目录的 `data` 文件夹下：配置文件 `data/oci-help.ini`、数据库 `data/oci-help.db`、上传的私钥 `data/keys/`、导出的 IP 列表 `data/IPs-*.txt`。首次运行会自动把程序同级的 `oci-help.ini` 移入 `data` 目录。
 
 > 下载地址: https://github.com/Godeic/oci-help/releases/latest
 
@@ -39,7 +40,7 @@
 
 
 ## 编辑配置文件
-用文本编辑器打开在第一步获取到的 `oci-help.ini` 文件，进行如下配置:
+用文本编辑器打开 `data/oci-help.ini`（首次运行前为程序同级的 `oci-help.ini`），进行如下配置:
 
 ![image](https://github.com/Godeic/oci-help/raw/main/doc/7.png)
 ![image](https://github.com/Godeic/oci-help/raw/main/doc/8.png)

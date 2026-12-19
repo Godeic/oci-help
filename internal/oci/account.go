@@ -9,6 +9,9 @@ import (
 	"oci-help/internal/config"
 	"oci-help/internal/proxy"
 	"oci-help/internal/store"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -108,12 +111,13 @@ func NewAccountCtx(t *store.Tenant) (*AccountCtx, error) {
 		return nil, errors.New("租户配置为空")
 	}
 	ac := &AccountCtx{Tenant: t, Name: t.Name, ads: &adCache{}}
+	keyFile := resolveTenantKeyFile(t)
 	ac.Oracle = config.Oracle{
 		User:         t.User,
 		Fingerprint:  t.Fingerprint,
 		Tenancy:      t.Tenancy,
 		Region:       t.Region,
-		Key_file:     t.KeyFile,
+		Key_file:     keyFile,
 		Key_password: t.KeyPassword,
 	}
 	// 租户可配置独立代理，未配置时回退到全局代理。
@@ -204,8 +208,75 @@ func (ac *AccountCtx) progress(stage string, done, total int) {
 	}
 }
 
+// resolveKeyFile 解析私钥文件路径，兼容以下情况：
+//   - 绝对路径或相对当前目录的路径；
+//   - 相对程序目录（如 key_file=./data/oci_api_key.pem）；
+//   - 相对 data 目录（如旧记录里只剩 ./oci_api_key.pem，但文件已放进 data/）；
+//   - 旧版上传的私钥被迁移到 data/keys/ 下。
+//
+// 都找不到时返回原路径，由调用方报错。
+func resolveKeyFile(path string) string {
+	if path == "" {
+		return path
+	}
+	candidates := []string{path}
+	if !filepath.IsAbs(path) {
+		candidates = append(candidates,
+			filepath.Join(config.ExeDir(), path),
+			filepath.Join(config.DataDir(), path),
+		)
+		if config.C != nil && config.C.FilePath != "" {
+			candidates = append(candidates, filepath.Join(filepath.Dir(config.C.FilePath), path))
+		}
+	}
+	candidates = append(candidates, filepath.Join(config.DataDir(), "keys", filepath.Base(path)))
+	for _, p := range candidates {
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p
+		}
+	}
+	return path
+}
+
+// resolveTenantKeyFile 解析租户私钥路径；若数据库里的旧路径失效但在其它候选位置找到，
+// 把可用路径写回数据库并同步更新内存中的租户配置。
+func resolveTenantKeyFile(t *store.Tenant) string {
+	if t == nil {
+		return ""
+	}
+	resolved := resolveKeyFile(t.KeyFile)
+	if resolved == t.KeyFile {
+		return resolved
+	}
+	stored := dbKeyPath(resolved)
+	if stored == "" {
+		stored = resolved
+	}
+	if t.ID != "" && store.DB != nil {
+		if err := store.DB.SetTenantKeyFile(t.ID, stored); err != nil {
+			applog.Printf("更新账号 %s 私钥路径失败: %v\n", t.Name, err)
+		}
+	}
+	t.KeyFile = stored
+	return stored
+}
+
+// dbKeyPath 把找到的私钥路径尽量转成相对程序目录的写法（如 ./data/oci_api_key.pem），
+// 便于数据库记录与整体移动目录；不在程序目录下时保留绝对路径。
+func dbKeyPath(resolved string) string {
+	abs, err := filepath.Abs(resolved)
+	if err != nil {
+		return resolved
+	}
+	rel, err := filepath.Rel(config.ExeDir(), abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return abs
+	}
+	return "./" + filepath.ToSlash(rel)
+}
+
 func getProvider(oracle config.Oracle) (common.ConfigurationProvider, error) {
-	content, err := ioutil.ReadFile(oracle.Key_file)
+	content, err := ioutil.ReadFile(resolveKeyFile(oracle.Key_file))
 	if err != nil {
 		return nil, err
 	}

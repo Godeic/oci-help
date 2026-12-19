@@ -90,7 +90,7 @@ func listLaunchInstanceTemplates() {
 }
 
 func multiBatchLaunchInstances() {
-	IPsFilePath := config.IPsFilePrefix + "-" + time.Now().Format("2006-01-02-150405.txt")
+	IPsFilePath := config.DataFilePath(config.IPsFilePrefix + "-" + time.Now().Format("2006-01-02-150405.txt"))
 	for _, t := range oci.Tenants() {
 		ac, err := oci.NewAccountCtx(&t)
 		if err != nil {
@@ -153,7 +153,7 @@ func batchLaunchInstances(ac *oci.AccountCtx) {
 }
 
 func multiBatchListInstancesIp() {
-	IPsFilePath := config.IPsFilePrefix + "-" + time.Now().Format("2006-01-02-150405.txt")
+	IPsFilePath := config.DataFilePath(config.IPsFilePrefix + "-" + time.Now().Format("2006-01-02-150405.txt"))
 	_, err := os.Stat(IPsFilePath)
 	if err != nil && os.IsNotExist(err) {
 		os.Create(IPsFilePath)

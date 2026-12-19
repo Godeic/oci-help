@@ -165,7 +165,12 @@ func handleExportIps(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	tmp, err := os.CreateTemp("", "oci-help-ips-*.txt")
+	dir, err := config.EnsureDataDir()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "创建数据目录失败: "+err.Error())
+		return
+	}
+	tmp, err := os.CreateTemp(dir, "oci-help-ips-*.txt")
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "创建临时文件失败: "+err.Error())
 		return

@@ -13,11 +13,16 @@ import (
 	"gopkg.in/ini.v1"
 )
 
-// DefaultConfigFile 是未指定 -c/-config 时的默认配置文件路径。
-const DefaultConfigFile = "./oci-help.ini"
-
-// IPsFilePrefix 是导出实例公共 IP 列表时的文件名前缀。
-const IPsFilePrefix = "IPs"
+const (
+	// ConfigFileName 是默认配置文件名。
+	ConfigFileName = "oci-help.ini"
+	// DBFileName 是默认数据库文件名。
+	DBFileName = "oci-help.db"
+	// DataDirName 是与可执行文件同级的程序数据目录名。
+	DataDirName = "data"
+	// IPsFilePrefix 是导出实例公共 IP 列表时的文件名前缀。
+	IPsFilePrefix = "IPs"
+)
 
 // C 是进程级默认配置，由程序入口加载后赋值；各内部包只读使用。
 var C *Config
@@ -82,24 +87,166 @@ type Config struct {
 	File *ini.File
 }
 
-// ResolvePath 未显式指定配置文件时，按 当前目录 → 可执行文件所在目录 的顺序查找，
-// 这样把可执行文件与 oci-help.ini 放在一起双击运行也能正常启动。
-func ResolvePath(p string) string {
-	if p != DefaultConfigFile {
-		return p
-	}
-	if _, err := os.Stat(p); err == nil {
-		return p
-	}
+// ExeDir 返回可执行文件所在目录（取不到时返回 "."）。
+func ExeDir() string {
 	exe, err := os.Executable()
 	if err != nil {
+		return "."
+	}
+	return filepath.Dir(exe)
+}
+
+// DataDir 返回程序数据目录：可执行文件同级目录下的 data 文件夹。
+// 配置文件、数据库、上传的私钥、导出的 IP 列表等程序产生的文件都放在该目录。
+func DataDir() string {
+	return filepath.Join(ExeDir(), DataDirName)
+}
+
+// EnsureDataDir 确保数据目录存在并返回其路径。
+func EnsureDataDir() (string, error) {
+	dir := DataDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// DataFilePath 返回 data 目录下指定文件名的完整路径（自动创建 data 目录）。
+func DataFilePath(name string) string {
+	dir, err := EnsureDataDir()
+	if err != nil {
+		return filepath.Join(DataDir(), name)
+	}
+	return filepath.Join(dir, name)
+}
+
+// ResolvePath 解析配置文件路径。
+// 显式指定（非空）时原样返回；未指定时默认使用 <可执行文件目录>/data/oci-help.ini。
+// 若 data 下尚无配置：可执行文件同级的旧 oci-help.ini 会被移入 data；
+// 当前目录的旧 oci-help.ini 会被复制到 data（不删除原文件，避免影响仓库内示例配置）。
+func ResolvePath(p string) string {
+	if p != "" {
 		return p
 	}
-	alt := filepath.Join(filepath.Dir(exe), DefaultConfigFile)
-	if _, err := os.Stat(alt); err == nil {
-		return alt
+	dir, err := EnsureDataDir()
+	if err != nil {
+		dir = DataDir()
 	}
-	return p
+	target := filepath.Join(dir, ConfigFileName)
+	if fileExists(target) {
+		return target
+	}
+	legacyExe := filepath.Join(ExeDir(), ConfigFileName)
+	if fileExists(legacyExe) {
+		if err := moveFile(legacyExe, target); err == nil {
+			return target
+		}
+		return legacyExe
+	}
+	if fileExists(ConfigFileName) {
+		if data, err := os.ReadFile(ConfigFileName); err == nil {
+			if err := os.WriteFile(target, data, 0o600); err == nil {
+				return target
+			}
+		}
+		return ConfigFileName
+	}
+	return target
+}
+
+// MigrateLegacyDB 在新数据库文件尚不存在时，按顺序从旧目录把 oci-help.db（含 -wal/-shm）
+// 以及 keys 私钥目录迁移到新数据库所在目录（即 data 目录），兼容旧版本升级。
+// 返回是否发生了迁移。
+func MigrateLegacyDB(newDBPath string, legacyDirs []string) bool {
+	if fileExists(newDBPath) {
+		return false
+	}
+	newDir := filepath.Dir(newDBPath)
+	for _, dir := range legacyDirs {
+		if dir == "" || sameDir(dir, newDir) {
+			continue
+		}
+		legacyDB := filepath.Join(dir, filepath.Base(newDBPath))
+		if !fileExists(legacyDB) {
+			continue
+		}
+		if err := moveFile(legacyDB, newDBPath); err != nil {
+			continue
+		}
+		for _, suffix := range []string{"-wal", "-shm"} {
+			moveIfExists(legacyDB+suffix, newDBPath+suffix)
+		}
+		moveDirIfMissing(filepath.Join(dir, "keys"), filepath.Join(newDir, "keys"))
+		return true
+	}
+	return false
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func sameDir(a, b string) bool {
+	aa, errA := filepath.Abs(a)
+	bb, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	return strings.EqualFold(filepath.Clean(aa), filepath.Clean(bb))
+}
+
+// moveFile 把 src 移动到 dst；跨盘移动失败时退化为复制后删除。
+func moveFile(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		return err
+	}
+	return os.Remove(src)
+}
+
+func moveIfExists(src, dst string) {
+	if fileExists(src) && !fileExists(dst) {
+		_ = moveFile(src, dst)
+	}
+}
+
+// moveDirIfMissing 把 src 目录下的文件迁移到 dst（目标已存在同名文件时跳过）。
+func moveDirIfMissing(src, dst string) {
+	if !dirExists(src) {
+		return
+	}
+	if !dirExists(dst) {
+		if err := os.Rename(src, dst); err == nil {
+			return
+		}
+		_ = os.MkdirAll(dst, 0o700)
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		moveIfExists(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()))
+	}
+	_ = os.Remove(src) // 仅在已清空时成功
 }
 
 // Load 读取并解析配置文件。Telegram 配置优先取 [Telegram] 段，
