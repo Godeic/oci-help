@@ -26,26 +26,26 @@
 
 - 下载完成后解压压缩包，可以得到可执行程序 (Windows系统: `oci-help.exe` , 其他操作系统: `oci-help` ) 和 配置文件 `oci-help.ini` 。
 
-> 下载地址: https://github.com/justhy/oci-help/releases/latest
+> 下载地址: https://github.com/Godeic/oci-help/releases/latest
 
 
 ## 获取配置信息
-![image](https://github.com/justhy/oci-help/raw/main/doc/1.png)
-![image](https://github.com/justhy/oci-help/raw/main/doc/2.png)
-![image](https://github.com/justhy/oci-help/raw/main/doc/3.png)
-![image](https://github.com/justhy/oci-help/raw/main/doc/4.png)
-![image](https://github.com/justhy/oci-help/raw/main/doc/5.png)
-![image](https://github.com/justhy/oci-help/raw/main/doc/6.png)
+![image](https://github.com/Godeic/oci-help/raw/main/doc/1.png)
+![image](https://github.com/Godeic/oci-help/raw/main/doc/2.png)
+![image](https://github.com/Godeic/oci-help/raw/main/doc/3.png)
+![image](https://github.com/Godeic/oci-help/raw/main/doc/4.png)
+![image](https://github.com/Godeic/oci-help/raw/main/doc/5.png)
+![image](https://github.com/Godeic/oci-help/raw/main/doc/6.png)
 
 
 ## 编辑配置文件
 用文本编辑器打开在第一步获取到的 `oci-help.ini` 文件，进行如下配置:
 
-![image](https://github.com/justhy/oci-help/raw/main/doc/7.png)
-![image](https://github.com/justhy/oci-help/raw/main/doc/8.png)
+![image](https://github.com/Godeic/oci-help/raw/main/doc/7.png)
+![image](https://github.com/Godeic/oci-help/raw/main/doc/8.png)
 
 ## Telegram 消息提醒配置
-![image](https://github.com/justhy/oci-help/raw/main/doc/9.png)
+![image](https://github.com/Godeic/oci-help/raw/main/doc/9.png)
 
 > BotFather: https://t.me/BotFather    
 > IDBot: https://t.me/myidbot

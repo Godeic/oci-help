@@ -20,6 +20,43 @@ func (e fakeServiceError) GetMessage() string      { return e.msg }
 func (e fakeServiceError) GetCode() string         { return e.code }
 func (e fakeServiceError) GetOpcRequestID() string { return "opc-test-request-id" }
 
+// TestFixedShapeSpec 固定规格（AMD E2.1.Micro）只用于日志展示，请求里不传 ShapeConfig。
+func TestFixedShapeSpec(t *testing.T) {
+	if o, m := fixedShapeSpec("VM.Standard.E2.1.Micro"); o != 1 || m != 1 {
+		t.Fatalf("E2.1.Micro 规格 = %gC/%gG, want 1C/1G", o, m)
+	}
+	if o, m := fixedShapeSpec("vm.standard.e2.1.micro"); o != 1 || m != 1 {
+		t.Fatalf("规格名应大小写不敏感, got %gC/%gG", o, m)
+	}
+	if o, m := fixedShapeSpec("VM.Standard.Unknown"); o != 0 || m != 0 {
+		t.Fatalf("未知固定规格应为 0/0, got %gC/%gG", o, m)
+	}
+}
+
+// TestExplicitBootVolumeSize 回归：OCI 拒绝显式传入低于 50GB 的引导卷大小
+// （47GB 会报 "Boot volume should be greater than or equal to 50GB"），
+// 但省略该字段时 OCI 会按镜像默认大小（约 47GB）创建。
+// 因此 < 50GB 一律返回 0（不发送），>= 50GB 才原样发送。
+func TestExplicitBootVolumeSize(t *testing.T) {
+	cases := []struct {
+		in, want int64
+	}{
+		{-1, 0},
+		{0, 0},
+		{1, 0},
+		{47, 0},
+		{49, 0},
+		{50, 50},
+		{100, 100},
+		{32768, 32768},
+	}
+	for _, c := range cases {
+		if got := ExplicitBootVolumeSize(c.in); got != c.want {
+			t.Fatalf("ExplicitBootVolumeSize(%d)=%d, want %d", c.in, got, c.want)
+		}
+	}
+}
+
 // TestClassifyLaunchError 覆盖 H1 回归：网络类错误必须判为"可重试"且不得 panic，
 // 只有真正的 OCI 服务错误才按状态码判定。
 func TestClassifyLaunchError(t *testing.T) {

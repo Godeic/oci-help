@@ -1362,8 +1362,9 @@ async function saveTask(id) {
     tenantId: document.getElementById('taskTenant').value,
     region: document.getElementById('taskRegion').value.trim(),
     architecture: arch,
-    ocpus: Number(document.getElementById('taskOcpus').value) || 1,
-    memory: Number(document.getElementById('taskMemory').value) || 1,
+    // AMD 是固定规格，只需 shape，不需要传 OCPU/内存
+    ocpus: arch === 'ARM' ? (Number(document.getElementById('taskOcpus').value) || 1) : 0,
+    memory: arch === 'ARM' ? (Number(document.getElementById('taskMemory').value) || 1) : 0,
     disk: Number(document.getElementById('taskDisk').value) || 47,
     createNumbers: Number(document.getElementById('taskCount').value) || 1,
     retryMin: Number(document.getElementById('taskRetryMin').value) || 0,
@@ -2404,7 +2405,7 @@ async function instanceDetailAction2(action, id) {
       const d = await api('/api/instance/500m/disable', { method: 'POST', body: { account: state.account, id: id } });
       toast('已提交，任务: ' + d.jobId, 'success');
     } else if (action === 'rescue') {
-      const disk = await uiPrompt('请输入新的引导卷大小 (GB)：', '47', { title: '自动救援 / 缩小硬盘' });
+      const disk = await uiPrompt('请输入新的引导卷大小 (GB，47=默认，或 ≥50)：', '47', { title: '自动救援 / 缩小硬盘' });
       if (disk === null) return;
       if (!(await uiConfirm('自动救援会重建引导卷（原卷会先备份），确定继续？', { danger: true, okText: '继续' }))) return;
       const d = await api('/api/instance/rescue', { method: 'POST', body: { account: state.account, id: id, diskGB: Number(disk) || 47 } });

@@ -18,6 +18,11 @@ func TestTaskToInstance(t *testing.T) {
 	if amd.OperatingSystem != "Canonical Ubuntu" || amd.OperatingSystemVersion != "20.04" {
 		t.Fatalf("OS 归一化错误: %s %s", amd.OperatingSystem, amd.OperatingSystemVersion)
 	}
+	// AMD 是固定规格：即使旧任务里存了 OCPU/内存，也不应带进创建模板
+	amdFixed := TaskToInstance(store.CreateTask{Architecture: "AMD", Ocpus: 4, Memory: 24, Disk: 47}, 1)
+	if amdFixed.Ocpus != 0 || amdFixed.MemoryInGBs != 0 {
+		t.Fatalf("AMD 固定规格不应携带 OCPU/内存: %+v", amdFixed)
+	}
 
 	arm := TaskToInstance(store.CreateTask{Architecture: "ARM", Ocpus: 4, Memory: 24, Disk: 100}, 1)
 	if arm.Shape != "VM.Standard.A1.Flex" || arm.Ocpus != 4 || arm.MemoryInGBs != 24 {

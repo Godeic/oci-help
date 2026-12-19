@@ -62,8 +62,8 @@ func (tm *TaskManager) load(t store.CreateTask) {
 	tm.active[t.ID] = at
 	tm.mu.Unlock()
 
-	jb.Log("【抢机任务】已加载: 账号=%s 区域=%s 架构=%s 规格=%gC/%gG 磁盘=%dGB 数量=%d 重试间隔=%s",
-		t.TenantName, t.Region, t.Architecture, t.Ocpus, t.Memory, t.Disk, t.CreateNumbers, retryRangeText(t.RetryMin, t.RetryMax))
+	jb.Log("【抢机任务】已加载: 账号=%s 区域=%s 架构=%s 规格=%s 磁盘=%dGB 数量=%d 重试间隔=%s",
+		t.TenantName, t.Region, t.Architecture, taskSpecText(t), t.Disk, t.CreateNumbers, retryRangeText(t.RetryMin, t.RetryMax))
 	if t.RootPassword != "" {
 		// 抢到实例后的通知里也会带上，这里在任务日志里再留一份，便于回看
 		jb.Log("【抢机任务】本次 root 密码: %s", t.RootPassword)
@@ -309,6 +309,15 @@ func (tm *TaskManager) List() ([]store.CreateTask, error) { return store.DB.List
 // 沿用任务配置的重试间隔区间，未配置时用 60 秒。
 func roundGap(t store.CreateTask) int {
 	return int(oci.RetryDelay(int32(t.RetryMin), int32(t.RetryMax), 60, 60))
+}
+
+// taskSpecText 返回任务规格的展示文本。AMD 免费款是固定规格（1C/1G），
+// 不依赖任务里保存的 OCPU/内存（创建时也只需传 shape 型号）。
+func taskSpecText(t store.CreateTask) string {
+	if strings.Contains(strings.ToUpper(t.Architecture), "ARM") {
+		return fmt.Sprintf("%gC/%gG", t.Ocpus, t.Memory)
+	}
+	return "1C/1G(固定)"
 }
 
 // retryRangeText 把重试间隔区间格式化为可读文本。

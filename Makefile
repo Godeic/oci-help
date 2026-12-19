@@ -1,5 +1,6 @@
 NAME := oci-help
-VERSION := $(shell git describe --tags || echo "unknown-version")
+# 版本号：有 git tag 时以 tag 为准（git describe --tags）；仓库无任何 tag 时回退到 v0.1.0
+VERSION := $(shell git describe --tags 2>/dev/null || echo "v0.1.0")
 COMMIT := $(shell git rev-parse HEAD)
 BUILDTIME := $(shell date -u "+%Y-%m-%d %H:%M:%S %Z")
 BUILD_DIR := build

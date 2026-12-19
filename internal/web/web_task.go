@@ -52,7 +52,10 @@ func handleTaskSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Disk <= 0 {
-		req.Disk = 47
+		req.Disk = oci.DefaultBootVolumeSizeInGBs
+	} else if oci.ExplicitBootVolumeSize(req.Disk) == 0 {
+		// 低于 OCI 显式请求下限（50GB）的值不会被发送，按镜像默认 47GB 处理
+		req.Disk = oci.DefaultBootVolumeSizeInGBs
 	}
 	// 既没配 SSH 公钥、也没填 Root 密码 → 自动生成一个随机 root 密码，
 	// 保证抢到的机器一定能登录。（SSH 公钥由前端按架构从 oci-help.ini 预填；
@@ -85,10 +88,10 @@ func handleTaskSave(w http.ResponseWriter, r *http.Request) {
 		InstanceName:       req.InstanceName,
 		AvailabilityDomain: req.AvailabilityDomain,
 	}
-	// AMD 免费实例固定规格
+	// AMD 免费实例是固定规格：创建时只需传 shape，不保存也不需要 OCPU/内存
 	if t.Architecture == "AMD" {
-		t.Ocpus = 1
-		t.Memory = 1
+		t.Ocpus = 0
+		t.Memory = 0
 	}
 	saved, err := task.Manager.Add(t)
 	if err != nil {

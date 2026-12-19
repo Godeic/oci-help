@@ -20,7 +20,7 @@ import (
 )
 
 // defaultUpdateRepo 是未在配置中指定 update.repo 时的默认仓库。
-const defaultUpdateRepo = "justhy/oci-help"
+const defaultUpdateRepo = "Godeic/oci-help"
 
 const updateUserAgent = "oci-help-updater"
 

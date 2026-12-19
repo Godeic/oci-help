@@ -14,7 +14,7 @@ import (
 
 // RescueOptions 控制「自动救援/缩小硬盘」的行为。
 type RescueOptions struct {
-	DiskGB          int64  `json:"diskGB"`          // 新引导卷大小，默认 47
+	DiskGB          int64  `json:"diskGB"`          // 新引导卷大小，默认 47（不显式发送，由 OCI 按镜像默认创建）
 	RootPassword    string `json:"rootPassword"`    // 新系统 root 密码，留空则随机生成
 	KeepBackup      bool   `json:"keepBackup"`      // 是否保留原引导卷备份
 	OperatingSystem string `json:"operatingSystem"` // 默认 Canonical Ubuntu
@@ -29,14 +29,19 @@ type RescueOptions struct {
 //  2. 备份原引导卷
 //  3. 分离原引导卷
 //  4. 删除原引导卷
-//  5. 新建 47GB 的 AMD 实例
+//  5. 新建默认引导卷的 AMD 实例（47GB，不显式传 bootVolumeSizeInGBs）
 //  6. 克隆新实例引导卷
 //  7. 将克隆卷挂到目标实例
 //  8. 终止新建实例（并可选删除备份）
 //  9. 启动目标实例
 func (ac *AccountCtx) AutoRescue(instanceID string, opts RescueOptions) error {
 	if opts.DiskGB <= 0 {
-		opts.DiskGB = 47
+		opts.DiskGB = DefaultBootVolumeSizeInGBs
+	}
+	if opts.DiskGB != DefaultBootVolumeSizeInGBs && ExplicitBootVolumeSize(opts.DiskGB) == 0 {
+		ac.logf("引导卷大小 %dGB 不能显式提交（OCI 要求 >= %dGB），将不发送该参数并使用镜像默认大小\n",
+			opts.DiskGB, MinExplicitBootVolumeSizeInGBs)
+		opts.DiskGB = DefaultBootVolumeSizeInGBs
 	}
 	if opts.OperatingSystem == "" {
 		opts.OperatingSystem = "Canonical Ubuntu"
@@ -207,10 +212,6 @@ func (ac *AccountCtx) launchRescueInstance(inst config.Instance) (core.Instance,
 	if err != nil {
 		return core.Instance{}, fmt.Errorf("获取镜像失败: %w", err)
 	}
-	shape, err := ac.getShape(image.Id, inst.Shape)
-	if err != nil {
-		return core.Instance{}, fmt.Errorf("获取规格失败: %w", err)
-	}
 	subnet, err := ac.CreateOrGetNetworkInfrastructure(inst)
 	if err != nil {
 		return core.Instance{}, fmt.Errorf("获取子网失败: %w", err)
@@ -224,15 +225,16 @@ func (ac *AccountCtx) launchRescueInstance(inst config.Instance) (core.Instance,
 		metaData["user_data"] = inst.CloudInit
 	}
 
+	sd := core.InstanceSourceViaImageDetails{ImageId: image.Id}
+	if size := ExplicitBootVolumeSize(inst.BootVolumeSizeInGBs); size > 0 {
+		sd.BootVolumeSizeInGBs = common.Int64(size)
+	}
 	req := core.LaunchInstanceRequest{
 		LaunchInstanceDetails: core.LaunchInstanceDetails{
-			CompartmentId: common.String(ac.Oracle.Tenancy),
-			DisplayName:   common.String(inst.InstanceDisplayName),
-			Shape:         shape.Shape,
-			SourceDetails: core.InstanceSourceViaImageDetails{
-				ImageId:             image.Id,
-				BootVolumeSizeInGBs: common.Int64(inst.BootVolumeSizeInGBs),
-			},
+			CompartmentId:     common.String(ac.Oracle.Tenancy),
+			DisplayName:       common.String(inst.InstanceDisplayName),
+			Shape:             common.String(inst.Shape),
+			SourceDetails:     sd,
 			CreateVnicDetails: &core.CreateVnicDetails{SubnetId: subnet.Id},
 			Metadata:          metaData,
 		},

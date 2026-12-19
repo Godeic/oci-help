@@ -18,6 +18,34 @@ import (
 
 /* ------------------------------------------------------------------ 创建实例（含抢机重试） */
 
+// MinExplicitBootVolumeSizeInGBs 是 OCI 允许显式传入的最小引导卷大小（GB）。
+// 显式传入低于该值（如旧默认的 47GB）会被 OCI 拒绝：
+// "Boot volume should be greater than or equal to 50GB"；
+// 而不传 bootVolumeSizeInGBs 时，OCI 会按镜像默认大小（约 47GB）创建。
+const MinExplicitBootVolumeSizeInGBs int64 = 50
+
+// DefaultBootVolumeSizeInGBs 是 OCI 不接收 bootVolumeSizeInGBs 时的默认引导卷大小（GB）。
+const DefaultBootVolumeSizeInGBs int64 = 47
+
+// ExplicitBootVolumeSize 返回实际要发送给 OCI 的 bootVolumeSizeInGBs。
+// 返回 0 表示不发送该字段（由 OCI 按镜像默认大小创建）；
+// 只有 >= 50GB 的值才显式发送。
+func ExplicitBootVolumeSize(size int64) int64 {
+	if size >= MinExplicitBootVolumeSizeInGBs {
+		return size
+	}
+	return 0
+}
+
+// fixedShapeSpec 返回固定规格（非 Flex）的 OCPU/内存，仅用于日志与通知展示。
+// 创建固定规格实例时请求只传 shape 型号，不传 ShapeConfig（OCPU/内存）。
+func fixedShapeSpec(shapeName string) (ocpus, memoryInGBs float32) {
+	if strings.EqualFold(strings.TrimSpace(shapeName), "VM.Standard.E2.1.Micro") {
+		return 1, 1
+	}
+	return 0, 0
+}
+
 // 导出实例公共 IP 到文件
 func (ac *AccountCtx) ListInstancesIPs(filePath string) {
 	var vnicAttachments []core.VnicAttachment
@@ -135,26 +163,27 @@ func (ac *AccountCtx) LaunchInstances(ads []identity.AvailabilityDomain, inst co
 	}
 	ac.logf("系统镜像: %s\n", S(image.DisplayName))
 
-	var shape core.Shape
-	if strings.Contains(strings.ToLower(inst.Shape), "flex") && inst.Ocpus > 0 && inst.MemoryInGBs > 0 {
-		shape.Shape = &inst.Shape
-		shape.Ocpus = &inst.Ocpus
-		shape.MemoryInGBs = &inst.MemoryInGBs
-	} else {
-		ac.logf("正在获取Shape信息...\n")
-		shape, err = ac.getShape(image.Id, inst.Shape)
-		if err != nil {
-			ac.logf("获取Shape信息失败: %s\n", err.Error())
-			return
+	shapeName := inst.Shape
+	isFlex := strings.Contains(strings.ToLower(shapeName), "flex")
+	var shapeOcpusVal, shapeMemoryVal float32
+	if isFlex {
+		// Flex 规格必须显式传 OCPU/内存（ShapeConfig）。
+		var shape core.Shape
+		if inst.Ocpus > 0 && inst.MemoryInGBs > 0 {
+			shape.Shape = &inst.Shape
+			shape.Ocpus = &inst.Ocpus
+			shape.MemoryInGBs = &inst.MemoryInGBs
+		} else {
+			ac.logf("正在获取Shape信息...\n")
+			shape, err = ac.getShape(image.Id, inst.Shape)
+			if err != nil {
+				ac.logf("获取Shape信息失败: %s\n", err.Error())
+				return
+			}
 		}
-	}
-
-	request.Shape = shape.Shape
-	// 安全读取规格字段（SDK 中均为可选指针），供后续日志与 Telegram 消息使用。
-	shapeName := S(shape.Shape)
-	shapeOcpusVal := F32(shape.Ocpus)
-	shapeMemoryVal := F32(shape.MemoryInGBs)
-	if strings.Contains(strings.ToLower(shapeName), "flex") {
+		request.Shape = shape.Shape
+		shapeOcpusVal = F32(shape.Ocpus)
+		shapeMemoryVal = F32(shape.MemoryInGBs)
 		request.ShapeConfig = &core.LaunchInstanceShapeConfigDetails{
 			Ocpus:       shape.Ocpus,
 			MemoryInGBs: shape.MemoryInGBs,
@@ -164,7 +193,14 @@ func (ac *AccountCtx) LaunchInstances(ads []identity.AvailabilityDomain, inst co
 		} else if inst.Burstable == "1/2" {
 			request.ShapeConfig.BaselineOcpuUtilization = core.LaunchInstanceShapeConfigDetailsBaselineOcpuUtilization2
 		}
+	} else {
+		// 固定规格（如 AMD 免费款 VM.Standard.E2.1.Micro）：创建时只需传 shape 型号，
+		// 不传 ShapeConfig（OCPU/内存），由 OCI 按该型号的固定配置创建。
+		request.Shape = common.String(inst.Shape)
+		shapeOcpusVal, shapeMemoryVal = fixedShapeSpec(inst.Shape)
 	}
+	shapeName = S(request.Shape)
+	// shapeOcpusVal / shapeMemoryVal 仅用于后续日志与 Telegram 消息展示。
 
 	ac.logf("正在获取子网...\n")
 	subnet, err := ac.CreateOrGetNetworkInfrastructure(inst)
@@ -175,10 +211,17 @@ func (ac *AccountCtx) LaunchInstances(ads []identity.AvailabilityDomain, inst co
 	ac.logf("子网: %s\n", S(subnet.DisplayName))
 	request.CreateVnicDetails = &core.CreateVnicDetails{SubnetId: subnet.Id}
 
+	// OCI 拒绝显式传入低于 50GB 的引导卷大小，但省略该字段时会按镜像默认大小（约 47GB）创建。
+	// 因此旧任务/模板里的 47GB 及以下的值都不发送，只有 >= 50GB 才显式提交。
+	bootSize := ExplicitBootVolumeSize(inst.BootVolumeSizeInGBs)
+	if inst.BootVolumeSizeInGBs > 0 && bootSize == 0 && inst.BootVolumeSizeInGBs != DefaultBootVolumeSizeInGBs {
+		ac.logf("\033[1;33m[%s] 引导卷大小 %dGB 不能显式提交（OCI 要求 >= %dGB），将不发送该参数并使用镜像默认大小\033[0m\n",
+			ac.Name, inst.BootVolumeSizeInGBs, MinExplicitBootVolumeSizeInGBs)
+	}
 	sd := core.InstanceSourceViaImageDetails{}
 	sd.ImageId = image.Id
-	if inst.BootVolumeSizeInGBs > 0 {
-		sd.BootVolumeSizeInGBs = common.Int64(inst.BootVolumeSizeInGBs)
+	if bootSize > 0 {
+		sd.BootVolumeSizeInGBs = common.Int64(bootSize)
 	}
 	request.SourceDetails = sd
 	request.IsPvEncryptionInTransitEnabled = common.Bool(true)
@@ -216,8 +259,8 @@ func (ac *AccountCtx) LaunchInstances(ads []identity.AvailabilityDomain, inst co
 	var startTime = time.Now()
 
 	var bootVolumeSize float64
-	if inst.BootVolumeSizeInGBs > 0 {
-		bootVolumeSize = float64(inst.BootVolumeSizeInGBs)
+	if bootSize > 0 {
+		bootVolumeSize = float64(bootSize)
 	} else if image.SizeInMBs != nil {
 		bootVolumeSize = math.Round(float64(*image.SizeInMBs) / float64(1024))
 	}
