@@ -100,19 +100,24 @@ func main() {
 	cli.Run()
 }
 
-// importAccountsFromINI 在数据库为空时，把 oci-help.ini 中所有合法的账号段导入数据库。
-// 导入后数据库即成为账号配置的唯一来源；再次运行不会覆盖已修改的配置。
+// importAccountsFromINI 启动时把 oci-help.ini 中新增的账号导入数据库。
+// 数据库中已有的同名账号保持不变（以数据库/Web 界面为准），只补充新增账号。
 func importAccountsFromINI() error {
-	n, err := store.DB.CountTenants()
+	tenants, err := store.DB.ListTenants()
 	if err != nil {
 		return err
 	}
-	if n > 0 {
-		return nil
+	existing := make(map[string]bool, len(tenants))
+	for _, t := range tenants {
+		existing[t.Name] = true
 	}
 	imported := 0
 	for _, sec := range config.C.File.Sections() {
 		if len(sec.ParentKeys()) != 0 {
+			continue
+		}
+		name := sec.Name()
+		if existing[name] {
 			continue
 		}
 		user := sec.Key("user").Value()
@@ -124,7 +129,7 @@ func importAccountsFromINI() error {
 			continue
 		}
 		t := store.Tenant{
-			Name:        sec.Name(),
+			Name:        name,
 			User:        user,
 			Fingerprint: fingerprint,
 			Tenancy:     tenancy,
@@ -136,10 +141,11 @@ func importAccountsFromINI() error {
 		if _, err := store.DB.UpsertTenant(t); err != nil {
 			return err
 		}
+		existing[name] = true
 		imported++
 	}
 	if imported > 0 {
-		fmt.Printf("已从 %s 导入 %d 个账号配置到数据库 %s\n", config.C.FilePath, imported, config.C.DBPath)
+		fmt.Printf("已从 %s 导入 %d 个新增账号配置到数据库 %s\n", config.C.FilePath, imported, config.C.DBPath)
 	}
 	return nil
 }
